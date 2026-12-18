@@ -16,18 +16,46 @@ def session():
             .config("spark.ui.enabled","false").getOrCreate())
 
 def transform(raw):
-    good = (F.col("_corrupt_record").isNull()
-            & F.col("version").between(1, 2**63-1)
-            & F.col("op").isin("UPSERT","DELETE")
-            & F.col("region").isin(*REGIONS) & F.col("product").isin(*PRODUCTS)
-            & F.col("amount_cents").between(0,10**10)
-            & F.col("order_date").rlike(r"^\d{4}-\d{2}-\d{2}$")
-            & F.try_to_timestamp("order_date", F.lit("yyyy-MM-dd")).isNotNull())
-    for name in ("event_id","order_id","customer_id"):
-        good = good & (F.length(F.trim(F.col(name)))>0)
-    classified = raw.withColumn("is_valid", F.coalesce(good, F.lit(False)))
-    rejected = classified.filter(~F.col("is_valid")).drop("is_valid")
-    accepted = classified.filter("is_valid").drop("is_valid","_corrupt_record")
+    checks = [
+        ("MALFORMED_JSON", F.col("_corrupt_record").isNull()),
+        ("INVALID_VERSION", F.col("version").between(1, 2**63-1)),
+        ("INVALID_OPERATION", F.col("op").isin("UPSERT", "DELETE")),
+        ("INVALID_REGION", F.col("region").isin(*REGIONS)),
+        ("INVALID_PRODUCT", F.col("product").isin(*PRODUCTS)),
+        ("INVALID_AMOUNT", F.col("amount_cents").between(0, 10**10)),
+        ("INVALID_DATE",
+         F.col("order_date").rlike(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+         & F.try_to_timestamp(
+             "order_date", F.lit("yyyy-MM-dd")
+         ).isNotNull())
+    ]
+
+    for name in ("event_id", "order_id", "customer_id"):
+        checks.append(
+            ("MISSING_" + name.upper(),
+             F.length(F.trim(F.col(name))) > 0)
+        )
+
+    reason = None
+
+    for code, condition in checks:
+        failed = ~F.coalesce(condition, F.lit(False))
+
+        if reason is None:
+            reason = F.when(failed, F.lit(code))
+        else:
+            reason = reason.when(failed, F.lit(code))
+
+    classified = raw.withColumn("rejection_reason", reason)
+
+    rejected = classified.filter(
+        F.col("rejection_reason").isNotNull()
+    )
+
+    accepted = classified.filter(
+        F.col("rejection_reason").isNull()
+    ).drop("rejection_reason", "_corrupt_record")
+
     ordering = [F.col(x).desc() for x in ("version","event_id","order_date","customer_id",
                 "region","product","amount_cents","op")]
     window = Window.partitionBy("order_id").orderBy(*ordering)

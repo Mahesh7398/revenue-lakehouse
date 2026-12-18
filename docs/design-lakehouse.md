@@ -69,3 +69,20 @@ schemas, improving the API contract for downstream consumers.
 
 An automated contract test verifies the response schema references
 and integer representation of monetary values in cents.
+
+## 10. Quarantine rejection classification
+
+The Spark validation layer classifies invalid records using
+ordered validation rules and records the first failed rule
+in a rejection_reason column.
+
+The rejection codes identify malformed records, invalid
+amounts, dates, regions, products, versions and missing
+identifiers.
+
+The enhancement was verified against four invalid data
+scenarios through Spark tests and against the synthetic
+pipeline's rejected record.
+
+All eight regression tests passed. Existing CDC and
+replay behavior remained unchanged.
