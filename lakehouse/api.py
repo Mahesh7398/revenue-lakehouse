@@ -4,6 +4,27 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
+
+
+class RevenueRow(BaseModel):
+    month: str
+    region: str
+    product: str
+    revenue_cents: int
+    order_count: int
+
+
+class RevenueResponse(BaseModel):
+    rows: list[RevenueRow]
+    total_revenue_cents: int
+    total_orders: int
+
+
+class HealthResponse(BaseModel):
+    status: str
+    metrics: dict[str, int]
+
 
 def create_app(path=None):
     app=FastAPI(title="Revenue Lakehouse",version="1.0")
@@ -16,13 +37,13 @@ def create_app(path=None):
         except sqlite3.Error as exc:
             raise HTTPException(503,"Serving snapshot unavailable") from exc
 
-    @app.get("/health")
+    @app.get("/health", response_model=HealthResponse)
     def health():
         with closing(connect()) as db:
             result=db.execute("SELECT payload FROM run_metrics").fetchone()
         return {"status":"ok","metrics":json.loads(result[0])}
 
-    @app.get("/revenue")
+    @app.get("/revenue", response_model=RevenueResponse)
     def revenue(month: str | None=Query(None,pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
                 region: Literal["APAC","EMEA","NA"]|None=None,
                 product: Literal["Analytics","CRM","Support"]|None=None):

@@ -58,3 +58,14 @@ Local Spark uses two worker threads and four shuffle partitions. At scale, tune 
 
 ## 8. Open issues
 Full-replay cost; no transactional Parquet state; no real broker; no concurrent writers; no Azure billable deployment; no production SLA. Before claiming impact, capture actual test outputs and clearly label portfolio-only results.
+
+## 9. Typed API response contracts
+
+The REST API uses Pydantic response models for revenue rows,
+aggregate revenue responses, and health metrics.
+
+This provides runtime response validation and explicit OpenAPI
+schemas, improving the API contract for downstream consumers.
+
+An automated contract test verifies the response schema references
+and integer representation of monetary values in cents.
